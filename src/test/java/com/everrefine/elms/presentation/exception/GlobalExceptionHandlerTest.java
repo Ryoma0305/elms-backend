@@ -213,7 +213,27 @@ public class GlobalExceptionHandlerTest {
           .andExpect(jsonPath("$.tags.length()").value(50));
       updateTags(createTagsJson(51))
           .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.message").value("tags: 登録できるタグの数は50個以内です"));
+          .andExpect(jsonPath("$.message").value("tags: タグは50個以内で指定してください"));
+    }
+
+    @Test
+    void タグの要素がnullのときステータス400が返ること() throws Exception {
+      updateTags("[null]")
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("tags[0]: タグ名は必須です"));
+    }
+
+    @Test
+    void 複数の入力エラーが項目名順に返ること() throws Exception {
+      mockMvc
+          .perform(
+              MockMvcRequestBuilders.put(URL, courseId, lessonGroupId, lessonId)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"title\":\"\",\"tags\":[{\"name\":\"\"},null]}"))
+          .andExpect(status().isBadRequest())
+          .andExpect(
+              jsonPath("$.message")
+                  .value("tags[0].name: タグ名は必須です, tags[1]: タグ名は必須です," + " title: レッスンタイトルは必須です"));
     }
 
     private String createTagsJson(int count) {
