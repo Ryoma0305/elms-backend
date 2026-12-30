@@ -8,9 +8,13 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,6 +27,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -142,6 +147,89 @@ public class GlobalExceptionHandlerTest {
                           "file", "users.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8))))
           .andExpect(status().isBadRequest())
           .andExpect(jsonPath("$.message").value("現在ログイン中のユーザーがCSVに含まれていません"));
+    }
+  }
+
+  @Nested
+  class レッスン更新のタグ {
+
+    private static final String URL =
+        "/api/courses/{courseId}/lesson-groups/{lessonGroupId}/lessons/{lessonId}";
+
+    private UUID courseId;
+    private UUID lessonGroupId;
+    private UUID lessonId;
+
+    @BeforeEach
+    void createLesson() {
+      courseId = testData.createCourse(new BigDecimal("987654"), "検証コース", "説明");
+      lessonGroupId = testData.createLessonGroup(courseId, new BigDecimal("1"), "検証グループ");
+      lessonId =
+          testData.createLesson(lessonGroupId, courseId, new BigDecimal("1"), "検証レッスン", "本文", null);
+    }
+
+    @Test
+    void 画面と同じ形式で更新するとタグのIDと名前が返ること() throws Exception {
+      updateTags("[{\"name\":\" Java \"},{\"name\":\"初心者向け\"}]")
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.tags.length()").value(2))
+          .andExpect(jsonPath("$.tags[0].id").isNotEmpty())
+          .andExpect(jsonPath("$.tags[0].name").value("Java"))
+          .andExpect(jsonPath("$.tags[1].name").value("初心者向け"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "\u3000", "\u00A0", "\uFEFF"})
+    void タグ名が空白のみのときステータス400が返ること(String name) throws Exception {
+      updateTags("[{\"name\":\"" + name + "\"}]")
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+          .andExpect(jsonPath("$.message").value("tags[0].name: タグ名は必須です"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[null]", "[{}]", "[{\"name\":null}]"})
+    void タグまたはタグ名がnullのときステータス400が返ること(String tags) throws Exception {
+      updateTags(tags)
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void タグ名は空白を除いて255文字まで保存でき超えるとステータス400が返ること() throws Exception {
+      String maxLengthName = "あ".repeat(255);
+      updateTags("[{\"name\":\" " + maxLengthName + " \"}]")
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.tags[0].name").value(maxLengthName));
+      updateTags("[{\"name\":\"" + maxLengthName + "あ\"}]")
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("tags[0].name: タグ名は255文字以内で入力してください"));
+    }
+
+    @Test
+    void タグは50個まで保存でき超えるとステータス400が返ること() throws Exception {
+      updateTags(createTagsJson(50))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.tags.length()").value(50));
+      updateTags(createTagsJson(51))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("tags: 登録できるタグの数は50個以内です"));
+    }
+
+    private String createTagsJson(int count) {
+      return IntStream.rangeClosed(1, count)
+          .mapToObj(number -> "{\"name\":\"タグ" + number + "\"}")
+          .collect(Collectors.joining(",", "[", "]"));
+    }
+
+    private ResultActions updateTags(String tags) throws Exception {
+      return mockMvc.perform(
+          MockMvcRequestBuilders.put(URL, courseId, lessonGroupId, lessonId)
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(
+                  "{\"title\":\"レッスン\",\"content\":\"本文\",\"videoUrl\":\"\",\"tags\":"
+                      + tags
+                      + "}"));
     }
   }
 
