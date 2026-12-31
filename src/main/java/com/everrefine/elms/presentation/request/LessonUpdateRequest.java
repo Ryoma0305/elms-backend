@@ -22,7 +22,7 @@ public record LessonUpdateRequest(
         @Size(max = 2048, message = "動画URLは2048文字以内で入力してください")
         String videoUrl,
     @Schema(description = "タグの一覧（50個以内・未指定またはnullの場合は設定済みのタグをすべて解除する）")
-        @Size(max = 50, message = "タグは50個以内で指定してください")
+        @Size(max = 50, message = "登録できるタグの数は50個以内です")
         List<@NotNull(message = "タグ名は必須です") @Valid TagRequest> tags) {
 
   /**

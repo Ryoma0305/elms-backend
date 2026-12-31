@@ -22,6 +22,6 @@ public record LessonTag(
    */
   public static LessonTag create(UUID lessonId, UUID tagId, int tagOrder) {
     LocalDateTime now = LocalDateTime.now();
-    return new LessonTag(null, lessonId, tagId, tagOrder, now, now);
+    return new LessonTag(UUID.randomUUID(), lessonId, tagId, tagOrder, now, now);
   }
 }

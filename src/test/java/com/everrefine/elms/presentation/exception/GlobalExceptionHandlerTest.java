@@ -213,7 +213,7 @@ public class GlobalExceptionHandlerTest {
           .andExpect(jsonPath("$.tags.length()").value(50));
       updateTags(createTagsJson(51))
           .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.message").value("tags: タグは50個以内で指定してください"));
+          .andExpect(jsonPath("$.message").value("tags: 登録できるタグの数は50個以内です"));
     }
 
     @Test
