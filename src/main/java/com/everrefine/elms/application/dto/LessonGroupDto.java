@@ -2,10 +2,12 @@ package com.everrefine.elms.application.dto;
 
 import com.everrefine.elms.domain.model.lesson.LessonGroup;
 import com.everrefine.elms.domain.model.lesson.LessonGroupWithLessons;
+import com.everrefine.elms.domain.model.tag.Tag;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** レッスングループのDTO。 */
@@ -50,11 +52,18 @@ public record LessonGroupDto(
    * レッスングループと配下レッスンの読み取りモデルからLessonGroupDtoを生成する。
    *
    * @param group レッスングループと配下レッスンの読み取りモデル
+   * @param tagsByLessonId レッスンIDごとのタグ一覧
    * @return レッスングループDTO
    */
-  public static LessonGroupDto from(LessonGroupWithLessons group) {
+  public static LessonGroupDto from(
+      LessonGroupWithLessons group, Map<UUID, List<Tag>> tagsByLessonId) {
     List<LessonDto> lessonDtos =
-        group.lessons().stream().map(lesson -> LessonDto.from(group, lesson)).toList();
+        group.lessons().stream()
+            .map(
+                lesson ->
+                    LessonDto.from(
+                        group, lesson, tagsByLessonId.getOrDefault(lesson.id(), List.of())))
+            .toList();
     return new LessonGroupDto(
         group.id(),
         group.courseId(),

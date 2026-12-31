@@ -7,11 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.everrefine.elms.application.command.UserLessonCompletionStatusUpdateCommand;
+import com.everrefine.elms.application.dto.TagDto;
 import com.everrefine.elms.application.dto.UserLessonDetailDto;
 import com.everrefine.elms.application.dto.UserLessonGroupDto;
 import com.everrefine.elms.application.exception.ResourceNotFoundException;
 import com.everrefine.elms.domain.model.UserLesson;
 import com.everrefine.elms.domain.repository.UserLessonRepository;
+import com.everrefine.elms.presentation.request.LessonUpdateRequest;
+import com.everrefine.elms.presentation.request.TagRequest;
 import com.everrefine.elms.presentation.request.UserLessonCompletionStatusUpdateRequest;
 import com.everrefine.elms.testsupport.TestDataFactory;
 import java.math.BigDecimal;
@@ -19,6 +22,7 @@ import java.sql.Timestamp;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,9 +49,18 @@ public class UserLessonApplicationServiceImplTest {
 
   @Autowired private UserLessonApplicationServiceImpl userLessonApplicationService;
 
+  @Autowired private LessonApplicationService lessonApplicationService;
+
   @Autowired private JdbcTemplate jdbcTemplate;
 
   @Autowired private UserLessonRepository userLessonRepository;
+
+  private List<TagDto> updateTags(UUID lessonId, String... tagNames) {
+    List<TagRequest> tags = Stream.of(tagNames).map(TagRequest::new).toList();
+    return lessonApplicationService
+        .updateLesson(new LessonUpdateRequest("タグ付きレッスン", null, null, tags).toCommand(lessonId))
+        .tags();
+  }
 
   @Nested
   class レッスン詳細取得 {
@@ -72,6 +85,7 @@ public class UserLessonApplicationServiceImplTest {
       assertNotNull(result);
       assertEquals(lessonId, result.id());
       assertFalse(result.lessonCompleted());
+      assertEquals(List.of(), result.tags());
     }
 
     @Test
@@ -88,6 +102,7 @@ public class UserLessonApplicationServiceImplTest {
               "https://example.com/video.mp4");
       UUID userId = testData.createUser("ul-done@example.com", "p", "次郎", "uld", "GENERAL");
       testData.createUserLesson(userId, lessonId);
+      List<TagDto> savedTags = updateTags(lessonId, "Spring", "Java");
 
       UserLessonDetailDto result =
           userLessonApplicationService.findUserLessonDetail(
@@ -96,6 +111,7 @@ public class UserLessonApplicationServiceImplTest {
       assertNotNull(result);
       assertEquals(lessonId, result.id());
       assertTrue(result.lessonCompleted());
+      assertEquals(savedTags, result.tags());
     }
 
     @Test
@@ -316,6 +332,9 @@ public class UserLessonApplicationServiceImplTest {
       testData.createUserLesson(userId, lessonId1);
       testData.createUserLesson(userId, lessonId3);
       testData.createUserLesson(userId, lessonId4);
+      List<TagDto> firstLessonTags = updateTags(lessonId1, "Spring", "Java");
+      List<TagDto> thirdLessonTags = updateTags(lessonId3, "Java", "Spring");
+      List<TagDto> otherCourseTags = updateTags(lessonId4, "SQL");
       // Act
       List<UserLessonGroupDto> userLessonGroupDto =
           userLessonApplicationService.findUserLessons(userId, courseId1);
@@ -342,6 +361,13 @@ public class UserLessonApplicationServiceImplTest {
       // 別コースは混ざらないこと
       assertEquals(2, userLessonGroupDto.size());
       assertEquals(lessonGroupId3, userLessonGroupDto2.getFirst().id());
+      assertEquals(
+          firstLessonTags, userLessonGroupDto.getFirst().userLessons().get(0).lesson().tags());
+      assertEquals(List.of(), userLessonGroupDto.getFirst().userLessons().get(1).lesson().tags());
+      assertEquals(
+          thirdLessonTags, userLessonGroupDto.get(1).userLessons().getFirst().lesson().tags());
+      assertEquals(
+          otherCourseTags, userLessonGroupDto2.getFirst().userLessons().getFirst().lesson().tags());
     }
 
     @Test

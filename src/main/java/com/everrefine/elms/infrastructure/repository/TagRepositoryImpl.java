@@ -4,8 +4,13 @@ import com.everrefine.elms.domain.model.tag.Tag;
 import com.everrefine.elms.domain.repository.TagRepository;
 import com.everrefine.elms.infrastructure.dao.TagDao;
 import com.everrefine.elms.infrastructure.entity.tag.TagEntity;
+import com.everrefine.elms.infrastructure.row.LessonTagRow;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Repository;
 
@@ -15,6 +20,18 @@ import org.springframework.stereotype.Repository;
 public class TagRepositoryImpl implements TagRepository {
 
   private final TagDao tagDao;
+
+  @Override
+  public Map<UUID, List<Tag>> findTagsByLessonIds(Set<UUID> lessonIds) {
+    if (lessonIds.isEmpty()) {
+      return Map.of();
+    }
+    return tagDao.findTagsByLessonIds(lessonIds).stream()
+        .collect(
+            Collectors.groupingBy(
+                LessonTagRow::lessonId,
+                Collectors.mapping(LessonTagRow::toTag, Collectors.toList())));
+  }
 
   @Override
   public List<Tag> findTagsByNames(List<String> names) {

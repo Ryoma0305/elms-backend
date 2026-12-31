@@ -13,6 +13,7 @@ import com.everrefine.elms.domain.model.course.Course;
 import com.everrefine.elms.domain.model.lesson.Lesson;
 import com.everrefine.elms.domain.model.lesson.LessonGroup;
 import com.everrefine.elms.domain.model.lesson.LessonGroupWithLessons;
+import com.everrefine.elms.domain.model.lesson.LessonInGroup;
 import com.everrefine.elms.domain.model.lesson.LessonWithCourseAndLessonGroup;
 import com.everrefine.elms.domain.model.tag.LessonTag;
 import com.everrefine.elms.domain.model.tag.Tag;
@@ -31,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -78,7 +80,7 @@ public class LessonApplicationServiceImpl implements LessonApplicationService {
   @Transactional(readOnly = true)
   public LessonDto findLessonById(UUID courseId, UUID lessonGroupId, UUID lessonId) {
     Lesson lesson = findLessonBelongingToCourseAndGroupOrThrow(lessonId, courseId, lessonGroupId);
-    return LessonDto.from(lesson);
+    return LessonDto.from(lesson, tagRepository.findTagsByLessonId(lessonId));
   }
 
   @Override
@@ -127,7 +129,14 @@ public class LessonApplicationServiceImpl implements LessonApplicationService {
   public CourseLessonsDto findLessonsGroupedByLessonGroup(UUID courseId) {
     List<LessonGroupWithLessons> lessonGroups =
         lessonRepository.findLessonsGroupedByLessonGroup(courseId);
-    List<LessonGroupDto> lessonGroupDtos = lessonGroups.stream().map(LessonGroupDto::from).toList();
+    Set<UUID> lessonIds =
+        lessonGroups.stream()
+            .flatMap(group -> group.lessons().stream())
+            .map(LessonInGroup::id)
+            .collect(Collectors.toSet());
+    Map<UUID, List<Tag>> tagsByLessonId = tagRepository.findTagsByLessonIds(lessonIds);
+    List<LessonGroupDto> lessonGroupDtos =
+        lessonGroups.stream().map(group -> LessonGroupDto.from(group, tagsByLessonId)).toList();
     return new CourseLessonsDto(courseId, lessonGroupDtos);
   }
 
