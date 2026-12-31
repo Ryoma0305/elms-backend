@@ -21,7 +21,8 @@ public record LessonDto(
         String content,
     @Schema(description = "動画URL", example = "https://example.com/videos/lesson1.mp4")
         String videoUrl,
-    @Schema(description = "タグの一覧（設定順、未設定の場合は空リスト）") List<TagDto> tags,
+    @Schema(description = "タグの一覧（設定順、未設定の場合は空リスト。レッスン作成・並び順更新・レッスングループ更新APIでは常に空リスト）")
+        List<TagDto> tags,
     @Schema(description = "登録日時", example = "2024-01-01T09:00:00") LocalDateTime createdAt,
     @Schema(description = "更新日時", example = "2024-06-01T10:30:00") LocalDateTime updatedAt) {
 
