@@ -14,9 +14,13 @@ import com.everrefine.elms.domain.model.lesson.Lesson;
 import com.everrefine.elms.domain.model.lesson.LessonGroup;
 import com.everrefine.elms.domain.model.lesson.LessonGroupWithLessons;
 import com.everrefine.elms.domain.model.lesson.LessonWithCourseAndLessonGroup;
+import com.everrefine.elms.domain.model.tag.LessonTag;
+import com.everrefine.elms.domain.model.tag.Tag;
 import com.everrefine.elms.domain.repository.CourseRepository;
 import com.everrefine.elms.domain.repository.LessonGroupRepository;
 import com.everrefine.elms.domain.repository.LessonRepository;
+import com.everrefine.elms.domain.repository.LessonTagRepository;
+import com.everrefine.elms.domain.repository.TagRepository;
 import com.everrefine.elms.domain.service.LessonDomainService;
 import java.io.BufferedWriter;
 import java.io.ByteArrayOutputStream;
@@ -30,6 +34,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import lombok.AllArgsConstructor;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
@@ -44,6 +49,8 @@ public class LessonApplicationServiceImpl implements LessonApplicationService {
   private final LessonRepository lessonRepository;
   private final LessonGroupRepository lessonGroupRepository;
   private final CourseRepository courseRepository;
+  private final TagRepository tagRepository;
+  private final LessonTagRepository lessonTagRepository;
   private final LessonDomainService lessonDomainService;
 
   /**
@@ -164,7 +171,39 @@ public class LessonApplicationServiceImpl implements LessonApplicationService {
     Lesson currentLesson = findLessonOrThrow(lessonUpdateCommand.id());
     Lesson updatedLesson =
         lessonRepository.updateLesson(lessonUpdateCommand.toLesson(currentLesson));
-    return LessonDto.from(updatedLesson);
+    List<Tag> tags = saveTags(lessonUpdateCommand);
+    replaceLessonTags(updatedLesson.id(), tags);
+    return LessonDto.from(updatedLesson, tags);
+  }
+
+  /**
+   * 指定されたタグのうち未登録のものを登録し、指定された順にタグを返す。
+   *
+   * @param lessonUpdateCommand レッスン更新コマンド
+   * @return 指定された順のタグのリスト
+   */
+  private List<Tag> saveTags(LessonUpdateCommand lessonUpdateCommand) {
+    tagRepository.createTagsIfNotExists(lessonUpdateCommand.toTags());
+
+    List<String> tagNames = lessonUpdateCommand.tagNames();
+    Map<String, Tag> tagsByName =
+        tagRepository.findTagsByNames(tagNames).stream()
+            .collect(Collectors.toMap(tag -> tag.name().value(), Function.identity()));
+    return tagNames.stream().map(tagsByName::get).toList();
+  }
+
+  /**
+   * レッスンとタグの紐づけを、指定されたタグで洗い替える。リストの順序をタグの並び順として保存する。
+   *
+   * @param lessonId レッスンID
+   * @param tags レッスンに設定するタグのリスト
+   */
+  private void replaceLessonTags(UUID lessonId, List<Tag> tags) {
+    lessonTagRepository.deleteLessonTagsByLessonId(lessonId);
+    lessonTagRepository.createLessonTags(
+        IntStream.range(0, tags.size())
+            .mapToObj(index -> LessonTag.create(lessonId, tags.get(index).id(), index + 1))
+            .toList());
   }
 
   @Override

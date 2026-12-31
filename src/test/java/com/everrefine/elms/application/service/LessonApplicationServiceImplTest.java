@@ -15,6 +15,7 @@ import com.everrefine.elms.application.dto.CourseLessonsDto;
 import com.everrefine.elms.application.dto.LessonDto;
 import com.everrefine.elms.application.dto.LessonImportResponseDto;
 import com.everrefine.elms.application.dto.LessonPageDto;
+import com.everrefine.elms.application.dto.TagDto;
 import com.everrefine.elms.application.exception.BadRequestException;
 import com.everrefine.elms.application.exception.ResourceNotFoundException;
 import com.everrefine.elms.domain.model.lesson.Lesson;
@@ -23,12 +24,15 @@ import com.everrefine.elms.presentation.request.LessonCreateRequest;
 import com.everrefine.elms.presentation.request.LessonOrderUpdateRequest;
 import com.everrefine.elms.presentation.request.LessonSearchRequest;
 import com.everrefine.elms.presentation.request.LessonUpdateRequest;
+import com.everrefine.elms.presentation.request.TagRequest;
 import com.everrefine.elms.testsupport.TestDataFactory;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -486,7 +490,8 @@ public class LessonApplicationServiceImplTest {
               "https://example.com/old-video.mp4");
 
       LessonUpdateRequest request =
-          new LessonUpdateRequest("更新後タイトル", "更新後説明", "https://example.com/updated-video.mp4");
+          new LessonUpdateRequest(
+              "更新後タイトル", "更新後説明", "https://example.com/updated-video.mp4", List.of());
       LessonUpdateCommand command = request.toCommand(lessonId);
 
       // Act
@@ -525,7 +530,7 @@ public class LessonApplicationServiceImplTest {
               "https://example.com/old-video.mp4");
 
       // nullを渡すと元の値が保持される仕様
-      LessonUpdateRequest request = new LessonUpdateRequest("タイトルのみ更新", null, null);
+      LessonUpdateRequest request = new LessonUpdateRequest("タイトルのみ更新", null, null, null);
       LessonUpdateCommand command = request.toCommand(lessonId);
 
       // Act
@@ -542,7 +547,7 @@ public class LessonApplicationServiceImplTest {
     void 存在しないレッスンを更新するとResourceNotFoundExceptionを投げる() {
       // Arrange
       LessonUpdateRequest request =
-          new LessonUpdateRequest("存在しないレッスン", "説明", "https://example.com/video.mp4");
+          new LessonUpdateRequest("存在しないレッスン", "説明", "https://example.com/video.mp4", List.of());
       UUID nonExistentId = UUID.randomUUID();
       LessonUpdateCommand command = request.toCommand(nonExistentId);
 
@@ -552,6 +557,143 @@ public class LessonApplicationServiceImplTest {
               ResourceNotFoundException.class,
               () -> lessonApplicationService.updateLesson(command));
       assertEquals("Lesson が見つかりませんでした。id = " + nonExistentId, exception.getMessage());
+    }
+
+    @Test
+    void 新しいタグが保存され指定した順に返ること() {
+      UUID lessonId = createLessonForTag("1");
+
+      LessonDto result = updateTags(lessonId, "Spring", "Java", "DB");
+
+      assertEquals(
+          List.of("Spring", "Java", "DB"), result.tags().stream().map(TagDto::name).toList());
+      assertEquals(List.of("Spring", "Java", "DB"), findTagNames(lessonId));
+      result
+          .tags()
+          .forEach(
+              tag ->
+                  assertEquals(
+                      tag.name(),
+                      jdbcTemplate.queryForObject(
+                          "SELECT name FROM tags WHERE id = ?", String.class, tag.id())));
+    }
+
+    @Test
+    void 同じタグを別の順序で更新すると並び順が更新されること() {
+      UUID lessonId = createLessonForTag("1");
+      updateTags(lessonId, "Java", "Spring", "DB");
+
+      updateTags(lessonId, "DB", "Java", "Spring");
+
+      assertEquals(List.of("DB", "Java", "Spring"), findTagNames(lessonId));
+      assertEquals(
+          List.of(1, 2, 3),
+          jdbcTemplate.queryForList(
+              "SELECT tag_order FROM lesson_tags WHERE lesson_id = ? ORDER BY tag_order",
+              Integer.class,
+              lessonId));
+    }
+
+    @Test
+    void 登録済みのタグは再利用され複数のレッスンで共有できること() {
+      UUID lessonId = createLessonForTag("1");
+      UUID otherLessonId = createLessonForTag("2");
+
+      UUID tagId = updateTags(lessonId, "Java").tags().getFirst().id();
+      LessonDto result = updateTags(otherLessonId, "Java", "Spring");
+
+      assertEquals(tagId, result.tags().getFirst().id());
+      assertEquals(1, countTags("Java"));
+      assertEquals(List.of("Java"), findTagNames(lessonId));
+      assertEquals(List.of("Java", "Spring"), findTagNames(otherLessonId));
+    }
+
+    @Test
+    void 前後の空白を除去して同じになるタグは1つにまとめられること() {
+      UUID lessonId = createLessonForTag("1");
+
+      LessonDto result = updateTags(lessonId, " Java ", "Java", "\u3000Java\u00A0", "Spring Boot");
+
+      assertEquals(
+          List.of("Java", "Spring Boot"), result.tags().stream().map(TagDto::name).toList());
+      assertEquals(List.of("Java", "Spring Boot"), findTagNames(lessonId));
+    }
+
+    @Test
+    void 大文字と小文字が異なるタグは別のタグとして保存されること() {
+      UUID lessonId = createLessonForTag("1");
+
+      updateTags(lessonId, "Java", "java");
+
+      assertEquals(2, findTagNames(lessonId).size());
+      assertEquals(1, countTags("Java"));
+      assertEquals(1, countTags("java"));
+    }
+
+    @Test
+    void タグの紐づけが洗い替えられ外れたタグと他レッスンの紐づけは残ること() {
+      UUID lessonId = createLessonForTag("1");
+      UUID otherLessonId = createLessonForTag("2");
+      updateTags(lessonId, "Java", "Spring");
+      updateTags(otherLessonId, "Java");
+
+      updateTags(lessonId, "Spring", "DB");
+
+      assertEquals(List.of("Spring", "DB"), findTagNames(lessonId));
+      assertEquals(List.of("Java"), findTagNames(otherLessonId));
+
+      updateTags(otherLessonId, "DB");
+
+      assertEquals(1, countTags("Java"));
+    }
+
+    @Test
+    void タグが空リストまたはnullのとき設定済みのタグがすべて解除されること() {
+      for (List<TagRequest> tags : Arrays.asList(List.<TagRequest>of(), null)) {
+        UUID lessonId = createLessonForTag(tags == null ? "1" : "2");
+        updateTags(lessonId, "Java", "Spring");
+
+        LessonDto result =
+            lessonApplicationService.updateLesson(
+                new LessonUpdateRequest("タイトル", null, null, tags).toCommand(lessonId));
+
+        assertEquals(List.of(), result.tags());
+        assertEquals(List.of(), findTagNames(lessonId));
+        assertEquals(1, countTags("Java"));
+      }
+    }
+
+    private UUID createLessonForTag(String courseOrder) {
+      UUID courseId =
+          testData.createCourse(new BigDecimal(courseOrder), "タグコース" + courseOrder, "コース説明");
+      UUID lessonGroupId =
+          testData.createLessonGroup(courseId, new BigDecimal("1"), "タググループ" + courseOrder);
+      return testData.createLesson(
+          lessonGroupId, courseId, new BigDecimal("1"), "タグレッスン" + courseOrder, "説明", null);
+    }
+
+    private LessonDto updateTags(UUID lessonId, String... tagNames) {
+      List<TagRequest> tags = Stream.of(tagNames).map(TagRequest::new).toList();
+      return lessonApplicationService.updateLesson(
+          new LessonUpdateRequest("タイトル", null, null, tags).toCommand(lessonId));
+    }
+
+    private List<String> findTagNames(UUID lessonId) {
+      return jdbcTemplate.queryForList(
+          """
+              SELECT t.name
+              FROM lesson_tags lt
+              INNER JOIN tags t ON t.id = lt.tag_id
+              WHERE lt.lesson_id = ?
+              ORDER BY lt.tag_order
+              """,
+          String.class,
+          lessonId);
+    }
+
+    private int countTags(String name) {
+      return jdbcTemplate.queryForObject(
+          "SELECT COUNT(*) FROM tags WHERE name = ?", Integer.class, name);
     }
   }
 

@@ -3,9 +3,11 @@ package com.everrefine.elms.application.dto;
 import com.everrefine.elms.domain.model.lesson.Lesson;
 import com.everrefine.elms.domain.model.lesson.LessonGroupWithLessons;
 import com.everrefine.elms.domain.model.lesson.LessonInGroup;
+import com.everrefine.elms.domain.model.tag.Tag;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 /** レッスンのDTO。 */
@@ -19,16 +21,28 @@ public record LessonDto(
         String content,
     @Schema(description = "動画URL", example = "https://example.com/videos/lesson1.mp4")
         String videoUrl,
+    @Schema(description = "タグの一覧（レッスン更新API以外では常に空）") List<TagDto> tags,
     @Schema(description = "登録日時", example = "2024-01-01T09:00:00") LocalDateTime createdAt,
     @Schema(description = "更新日時", example = "2024-06-01T10:30:00") LocalDateTime updatedAt) {
 
   /**
-   * LessonエンティティからLessonDtoを生成する。
+   * LessonエンティティからLessonDtoを生成する。タグは空のリストになる。
    *
    * @param lesson レッスンエンティティ
    * @return レッスンDTO
    */
   public static LessonDto from(Lesson lesson) {
+    return from(lesson, List.of());
+  }
+
+  /**
+   * Lessonエンティティと設定済みのタグからLessonDtoを生成する。
+   *
+   * @param lesson レッスンエンティティ
+   * @param tags レッスンに設定されているタグのリスト
+   * @return レッスンDTO
+   */
+  public static LessonDto from(Lesson lesson, List<Tag> tags) {
     return new LessonDto(
         lesson.id(),
         lesson.lessonGroupId(),
@@ -37,12 +51,13 @@ public record LessonDto(
         lesson.title().value(),
         lesson.content() != null ? lesson.content().value() : null,
         lesson.videoUrl() != null ? lesson.videoUrl().value() : null,
+        tags.stream().map(TagDto::from).toList(),
         lesson.createdAt(),
         lesson.updatedAt());
   }
 
   /**
-   * レッスングループと配下レッスンの読み取りモデルからLessonDtoを生成する。
+   * レッスングループと配下レッスンの読み取りモデルからLessonDtoを生成する。タグは空のリストになる。
    *
    * @param group 所属するレッスングループの読み取りモデル
    * @param lesson レッスングループ配下のレッスン読み取りモデル
@@ -57,6 +72,7 @@ public record LessonDto(
         lesson.title(),
         lesson.content(),
         lesson.videoUrl(),
+        List.of(),
         lesson.createdAt(),
         lesson.updatedAt());
   }

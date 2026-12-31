@@ -4,6 +4,7 @@ import com.everrefine.elms.application.exception.BadRequestException;
 import com.everrefine.elms.application.exception.ResourceNotFoundException;
 import com.everrefine.elms.domain.exception.InvalidValueException;
 import com.everrefine.elms.presentation.response.ErrorResponse;
+import java.util.Comparator;
 import java.util.Map;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -13,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -86,8 +88,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
       HttpHeaders headers,
       HttpStatusCode status,
       WebRequest request) {
+    // 入力チェックの実行順は保証されないため、項目名順・同じ項目ならメッセージ順に並べて返す
     String message =
         ex.getBindingResult().getFieldErrors().stream()
+            .sorted(
+                Comparator.comparing(FieldError::getField)
+                    .thenComparing(
+                        FieldError::getDefaultMessage,
+                        Comparator.nullsFirst(Comparator.naturalOrder())))
             .map(error -> error.getField() + ": " + error.getDefaultMessage())
             .collect(Collectors.joining(", "));
     return new ResponseEntity<>(new ErrorResponse("VALIDATION_ERROR", message), headers, status);
