@@ -21,7 +21,8 @@ public record LessonDto(
         String content,
     @Schema(description = "動画URL", example = "https://example.com/videos/lesson1.mp4")
         String videoUrl,
-    @Schema(description = "タグの一覧（レッスン更新API以外では常に空）") List<TagDto> tags,
+    @Schema(description = "タグの一覧（設定順、未設定の場合は空リスト。レッスン作成・並び順更新・レッスングループ更新APIでは常に空リスト）")
+        List<TagDto> tags,
     @Schema(description = "登録日時", example = "2024-01-01T09:00:00") LocalDateTime createdAt,
     @Schema(description = "更新日時", example = "2024-06-01T10:30:00") LocalDateTime updatedAt) {
 
@@ -57,13 +58,14 @@ public record LessonDto(
   }
 
   /**
-   * レッスングループと配下レッスンの読み取りモデルからLessonDtoを生成する。タグは空のリストになる。
+   * レッスングループと配下レッスンの読み取りモデルと設定済みのタグからLessonDtoを生成する。
    *
    * @param group 所属するレッスングループの読み取りモデル
    * @param lesson レッスングループ配下のレッスン読み取りモデル
+   * @param tags レッスンに設定されているタグのリスト
    * @return レッスンDTO
    */
-  public static LessonDto from(LessonGroupWithLessons group, LessonInGroup lesson) {
+  public static LessonDto from(LessonGroupWithLessons group, LessonInGroup lesson, List<Tag> tags) {
     return new LessonDto(
         lesson.id(),
         group.id(),
@@ -72,7 +74,7 @@ public record LessonDto(
         lesson.title(),
         lesson.content(),
         lesson.videoUrl(),
-        List.of(),
+        tags.stream().map(TagDto::from).toList(),
         lesson.createdAt(),
         lesson.updatedAt());
   }

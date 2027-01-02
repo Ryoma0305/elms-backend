@@ -112,8 +112,27 @@ public class LessonApplicationServiceImplTest {
       assertEquals("テストレッスン", result.title());
       assertEquals("テスト説明", result.content());
       assertEquals("https://example.com/video.mp4", result.videoUrl());
+      assertEquals(List.of(), result.tags());
       assertNotNull(result.createdAt());
       assertNotNull(result.updatedAt());
+    }
+
+    @Test
+    void 更新したタグを設定順で取得でき解除すると空リストになる() {
+      UUID courseId = testData.createCourse(BigDecimal.ONE, "タグ詳細コース", null);
+      UUID groupId = testData.createLessonGroup(courseId, BigDecimal.ONE, "タグ詳細グループ");
+      UUID lessonId = testData.createLesson(groupId, courseId, BigDecimal.ONE, "タグ詳細", null, null);
+
+      List<TagDto> savedTags = updateTags(lessonId, "Spring", "Java").tags();
+
+      assertEquals(List.of("Spring", "Java"), savedTags.stream().map(TagDto::name).toList());
+      assertEquals(
+          savedTags, lessonApplicationService.findLessonById(courseId, groupId, lessonId).tags());
+
+      updateTags(lessonId);
+
+      assertEquals(
+          List.of(), lessonApplicationService.findLessonById(courseId, groupId, lessonId).tags());
     }
 
     @Test
@@ -207,8 +226,43 @@ public class LessonApplicationServiceImplTest {
 
       // Assert
       assertNotNull(result);
-      assertNotNull(result.lessonGroups());
+      assertTrue(result.lessonGroups().getFirst().lessons().isEmpty());
     }
+
+    @Test
+    void レッスンごとに設定順のタグを取得できる() {
+      UUID courseId = testData.createCourse(BigDecimal.ONE, "タグ一覧コース", null);
+      UUID groupId = testData.createLessonGroup(courseId, BigDecimal.ONE, "タグ一覧グループ");
+      UUID firstLessonId =
+          testData.createLesson(groupId, courseId, BigDecimal.ONE, "タグ一覧1", null, null);
+      UUID secondLessonId =
+          testData.createLesson(groupId, courseId, BigDecimal.TWO, "タグ一覧2", null, null);
+      UUID untaggedLessonId =
+          testData.createLesson(groupId, courseId, new BigDecimal("3"), "タグなし", null, null);
+
+      List<TagDto> firstTags = updateTags(firstLessonId, "Spring", "Java").tags();
+      List<TagDto> secondTags = updateTags(secondLessonId, "Java", "Spring").tags();
+
+      List<LessonDto> lessons =
+          lessonApplicationService
+              .findLessonsGroupedByLessonGroup(courseId)
+              .lessonGroups()
+              .getFirst()
+              .lessons();
+
+      assertEquals(
+          List.of(firstLessonId, secondLessonId, untaggedLessonId),
+          lessons.stream().map(LessonDto::id).toList());
+      assertEquals(firstTags, lessons.get(0).tags());
+      assertEquals(secondTags, lessons.get(1).tags());
+      assertEquals(List.of(), lessons.get(2).tags());
+    }
+  }
+
+  private LessonDto updateTags(UUID lessonId, String... tagNames) {
+    List<TagRequest> tags = Stream.of(tagNames).map(TagRequest::new).toList();
+    return lessonApplicationService.updateLesson(
+        new LessonUpdateRequest("タイトル", null, null, tags).toCommand(lessonId));
   }
 
   @Nested
@@ -670,12 +724,6 @@ public class LessonApplicationServiceImplTest {
           testData.createLessonGroup(courseId, new BigDecimal("1"), "タググループ" + courseOrder);
       return testData.createLesson(
           lessonGroupId, courseId, new BigDecimal("1"), "タグレッスン" + courseOrder, "説明", null);
-    }
-
-    private LessonDto updateTags(UUID lessonId, String... tagNames) {
-      List<TagRequest> tags = Stream.of(tagNames).map(TagRequest::new).toList();
-      return lessonApplicationService.updateLesson(
-          new LessonUpdateRequest("タイトル", null, null, tags).toCommand(lessonId));
     }
 
     private List<String> findTagNames(UUID lessonId) {
