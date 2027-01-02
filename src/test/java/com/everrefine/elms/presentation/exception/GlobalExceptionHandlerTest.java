@@ -81,6 +81,12 @@ public class GlobalExceptionHandlerTest {
                 new User(userId.toString(), "password", authorities), null, authorities));
   }
 
+  private String createTagsJson(int count) {
+    return IntStream.rangeClosed(1, count)
+        .mapToObj(number -> "{\"name\":\"タグ" + number + "\"}")
+        .collect(Collectors.joining(",", "[", "]"));
+  }
+
   @Nested
   class リクエスト不正 {
 
@@ -236,12 +242,6 @@ public class GlobalExceptionHandlerTest {
                   .value("tags[0].name: タグ名は必須です, tags[1]: タグ名は必須です," + " title: レッスンタイトルは必須です"));
     }
 
-    private String createTagsJson(int count) {
-      return IntStream.rangeClosed(1, count)
-          .mapToObj(number -> "{\"name\":\"タグ" + number + "\"}")
-          .collect(Collectors.joining(",", "[", "]"));
-    }
-
     private ResultActions updateTags(String tags) throws Exception {
       return mockMvc.perform(
           MockMvcRequestBuilders.put(URL, courseId, lessonGroupId, lessonId)
@@ -279,12 +279,41 @@ public class GlobalExceptionHandlerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "\u3000"})
+    @ValueSource(strings = {"", " ", "\u3000", "\u00A0", "\uFEFF"})
     void タグ名が空白のみのときステータス400が返ること(String name) throws Exception {
       createLesson("[{\"name\":\"" + name + "\"}]")
           .andExpect(status().isBadRequest())
           .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
           .andExpect(jsonPath("$.message").value("tags[0].name: タグ名は必須です"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[null]", "[{}]", "[{\"name\":null}]"})
+    void タグまたはタグ名がnullのときステータス400が返ること(String tags) throws Exception {
+      createLesson(tags)
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void タグ名は空白を除いて255文字まで保存でき超えるとステータス400が返ること() throws Exception {
+      String maxLengthName = "あ".repeat(255);
+      createLesson("[{\"name\":\" " + maxLengthName + " \"}]")
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.tags[0].name").value(maxLengthName));
+      createLesson("[{\"name\":\"" + maxLengthName + "あ\"}]")
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("tags[0].name: タグ名は255文字以内で入力してください"));
+    }
+
+    @Test
+    void タグは50個まで保存でき超えるとステータス400が返ること() throws Exception {
+      createLesson(createTagsJson(50))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.tags.length()").value(50));
+      createLesson(createTagsJson(51))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("tags: 登録できるタグの数は50個以内です"));
     }
 
     @Test
@@ -295,21 +324,16 @@ public class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void タグ名が255文字を超えるとステータス400が返ること() throws Exception {
-      createLesson("[{\"name\":\"" + "あ".repeat(256) + "\"}]")
+    void 複数の入力エラーが項目名順に返ること() throws Exception {
+      mockMvc
+          .perform(
+              MockMvcRequestBuilders.post(URL, courseId, lessonGroupId)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"title\":\"\",\"tags\":[{\"name\":\"\"},null]}"))
           .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.message").value("tags[0].name: タグ名は255文字以内で入力してください"));
-    }
-
-    @Test
-    void タグが50個を超えるとステータス400が返ること() throws Exception {
-      String tags =
-          IntStream.rangeClosed(1, 51)
-              .mapToObj(number -> "{\"name\":\"タグ" + number + "\"}")
-              .collect(Collectors.joining(",", "[", "]"));
-      createLesson(tags)
-          .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.message").value("tags: 登録できるタグの数は50個以内です"));
+          .andExpect(
+              jsonPath("$.message")
+                  .value("tags[0].name: タグ名は必須です, tags[1]: タグ名は必須です," + " title: レッスンタイトルは必須です"));
     }
 
     private ResultActions createLesson(String tags) throws Exception {
