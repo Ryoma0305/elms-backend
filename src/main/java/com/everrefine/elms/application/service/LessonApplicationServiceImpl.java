@@ -150,7 +150,9 @@ public class LessonApplicationServiceImpl implements LessonApplicationService {
     BigDecimal lessonOrder =
         lessonDomainService.issueLessonOrder(lessonCreateCommand.lessonGroupId());
     Lesson createdLesson = lessonRepository.createLesson(lessonCreateCommand.toLesson(lessonOrder));
-    return LessonDto.from(createdLesson);
+    List<Tag> tags = saveTags(lessonCreateCommand.toTags());
+    createLessonTags(createdLesson.id(), tags);
+    return LessonDto.from(createdLesson, tags);
   }
 
   /**
@@ -181,21 +183,21 @@ public class LessonApplicationServiceImpl implements LessonApplicationService {
     Lesson currentLesson = findLessonOrThrow(lessonUpdateCommand.id());
     Lesson updatedLesson =
         lessonRepository.updateLesson(lessonUpdateCommand.toLesson(currentLesson));
-    List<Tag> tags = saveTags(lessonUpdateCommand);
+    List<Tag> tags = saveTags(lessonUpdateCommand.toTags());
     replaceLessonTags(updatedLesson.id(), tags);
     return LessonDto.from(updatedLesson, tags);
   }
 
   /**
-   * 指定されたタグのうち未登録のものを登録し、指定された順にタグを返す。
+   * 指定されたタグのうち未登録のものを登録し、指定された順に登録済みのタグを返す。
    *
-   * @param lessonUpdateCommand レッスン更新コマンド
-   * @return 指定された順のタグのリスト
+   * @param requestedTags レッスンに設定するタグのリスト（新規作成用）
+   * @return 指定された順の登録済みタグのリスト
    */
-  private List<Tag> saveTags(LessonUpdateCommand lessonUpdateCommand) {
-    tagRepository.createTagsIfNotExists(lessonUpdateCommand.toTags());
+  private List<Tag> saveTags(List<Tag> requestedTags) {
+    tagRepository.createTagsIfNotExists(requestedTags);
 
-    List<String> tagNames = lessonUpdateCommand.tagNames();
+    List<String> tagNames = requestedTags.stream().map(tag -> tag.name().value()).toList();
     Map<String, Tag> tagsByName =
         tagRepository.findTagsByNames(tagNames).stream()
             .collect(Collectors.toMap(tag -> tag.name().value(), Function.identity()));
@@ -210,6 +212,16 @@ public class LessonApplicationServiceImpl implements LessonApplicationService {
    */
   private void replaceLessonTags(UUID lessonId, List<Tag> tags) {
     lessonTagRepository.deleteLessonTagsByLessonId(lessonId);
+    createLessonTags(lessonId, tags);
+  }
+
+  /**
+   * レッスンとタグの紐づけを登録する。リストの順序をタグの並び順として保存する。
+   *
+   * @param lessonId レッスンID
+   * @param tags レッスンに設定するタグのリスト
+   */
+  private void createLessonTags(UUID lessonId, List<Tag> tags) {
     lessonTagRepository.createLessonTags(
         IntStream.range(0, tags.size())
             .mapToObj(index -> LessonTag.create(lessonId, tags.get(index).id(), index + 1))
@@ -286,8 +298,9 @@ public class LessonApplicationServiceImpl implements LessonApplicationService {
 
     Lesson updatedLesson = targetLesson.updateOrder(newOrder);
     Lesson savedLesson = lessonRepository.updateLesson(updatedLesson);
+    List<Tag> tags = tagRepository.findTagsByLessonId(savedLesson.id());
 
-    return LessonDto.from(savedLesson);
+    return LessonDto.from(savedLesson, tags);
   }
 
   /**

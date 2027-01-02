@@ -2,8 +2,11 @@ package com.everrefine.elms.presentation.request;
 
 import com.everrefine.elms.application.command.LessonCreateCommand;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import java.util.UUID;
 
 /** レッスン作成リクエスト。 */
@@ -17,7 +20,10 @@ public record LessonCreateRequest(
         String content,
     @Schema(description = "動画URL（2048文字以内）", example = "https://example.com/videos/lesson1.mp4")
         @Size(max = 2048, message = "動画URLは2048文字以内で入力してください")
-        String videoUrl) {
+        String videoUrl,
+    @Schema(description = "タグの一覧（50個以内・未指定またはnullの場合はタグを設定しない）")
+        @Size(max = 50, message = "登録できるタグの数は50個以内です")
+        List<@NotNull(message = "タグ名は必須です") @Valid TagRequest> tags) {
 
   /**
    * Commandオブジェクトに変換する。
@@ -27,6 +33,7 @@ public record LessonCreateRequest(
    * @return レッスン作成Command
    */
   public LessonCreateCommand toCommand(UUID courseId, UUID lessonGroupId) {
-    return new LessonCreateCommand(courseId, lessonGroupId, title, content, videoUrl, null);
+    List<String> tagNames = tags == null ? List.of() : tags.stream().map(TagRequest::name).toList();
+    return new LessonCreateCommand(courseId, lessonGroupId, title, content, videoUrl, tagNames);
   }
 }

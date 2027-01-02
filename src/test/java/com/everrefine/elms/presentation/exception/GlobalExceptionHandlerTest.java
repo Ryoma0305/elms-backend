@@ -81,6 +81,12 @@ public class GlobalExceptionHandlerTest {
                 new User(userId.toString(), "password", authorities), null, authorities));
   }
 
+  private String createTagsJson(int count) {
+    return IntStream.rangeClosed(1, count)
+        .mapToObj(number -> "{\"name\":\"タグ" + number + "\"}")
+        .collect(Collectors.joining(",", "[", "]"));
+  }
+
   @Nested
   class リクエスト不正 {
 
@@ -236,15 +242,103 @@ public class GlobalExceptionHandlerTest {
                   .value("tags[0].name: タグ名は必須です, tags[1]: タグ名は必須です," + " title: レッスンタイトルは必須です"));
     }
 
-    private String createTagsJson(int count) {
-      return IntStream.rangeClosed(1, count)
-          .mapToObj(number -> "{\"name\":\"タグ" + number + "\"}")
-          .collect(Collectors.joining(",", "[", "]"));
-    }
-
     private ResultActions updateTags(String tags) throws Exception {
       return mockMvc.perform(
           MockMvcRequestBuilders.put(URL, courseId, lessonGroupId, lessonId)
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(
+                  "{\"title\":\"レッスン\",\"content\":\"本文\",\"videoUrl\":\"\",\"tags\":"
+                      + tags
+                      + "}"));
+    }
+  }
+
+  @Nested
+  class レッスン作成のタグ {
+
+    private static final String URL =
+        "/api/courses/{courseId}/lesson-groups/{lessonGroupId}/lessons";
+
+    private UUID courseId;
+    private UUID lessonGroupId;
+
+    @BeforeEach
+    void createLessonGroup() {
+      courseId = testData.createCourse(new BigDecimal("987655"), "作成検証コース", "説明");
+      lessonGroupId = testData.createLessonGroup(courseId, new BigDecimal("1"), "作成検証グループ");
+    }
+
+    @Test
+    void 画面と同じ形式で作成するとタグのIDと名前が返ること() throws Exception {
+      createLesson("[{\"name\":\" Java \"},{\"name\":\"初心者向け\"}]")
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.tags.length()").value(2))
+          .andExpect(jsonPath("$.tags[0].id").isNotEmpty())
+          .andExpect(jsonPath("$.tags[0].name").value("Java"))
+          .andExpect(jsonPath("$.tags[1].name").value("初心者向け"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "\u3000", "\u00A0", "\uFEFF"})
+    void タグ名が空白のみのときステータス400が返ること(String name) throws Exception {
+      createLesson("[{\"name\":\"" + name + "\"}]")
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+          .andExpect(jsonPath("$.message").value("tags[0].name: タグ名は必須です"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[null]", "[{}]", "[{\"name\":null}]"})
+    void タグまたはタグ名がnullのときステータス400が返ること(String tags) throws Exception {
+      createLesson(tags)
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void タグ名は空白を除いて255文字まで保存でき超えるとステータス400が返ること() throws Exception {
+      String maxLengthName = "あ".repeat(255);
+      createLesson("[{\"name\":\" " + maxLengthName + " \"}]")
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.tags[0].name").value(maxLengthName));
+      createLesson("[{\"name\":\"" + maxLengthName + "あ\"}]")
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("tags[0].name: タグ名は255文字以内で入力してください"));
+    }
+
+    @Test
+    void タグは50個まで保存でき超えるとステータス400が返ること() throws Exception {
+      createLesson(createTagsJson(50))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.tags.length()").value(50));
+      createLesson(createTagsJson(51))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("tags: 登録できるタグの数は50個以内です"));
+    }
+
+    @Test
+    void タグの要素がnullのときステータス400が返ること() throws Exception {
+      createLesson("[null]")
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("tags[0]: タグ名は必須です"));
+    }
+
+    @Test
+    void 複数の入力エラーが項目名順に返ること() throws Exception {
+      mockMvc
+          .perform(
+              MockMvcRequestBuilders.post(URL, courseId, lessonGroupId)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"title\":\"\",\"tags\":[{\"name\":\"\"},null]}"))
+          .andExpect(status().isBadRequest())
+          .andExpect(
+              jsonPath("$.message")
+                  .value("tags[0].name: タグ名は必須です, tags[1]: タグ名は必須です," + " title: レッスンタイトルは必須です"));
+    }
+
+    private ResultActions createLesson(String tags) throws Exception {
+      return mockMvc.perform(
+          MockMvcRequestBuilders.post(URL, courseId, lessonGroupId)
               .contentType(MediaType.APPLICATION_JSON)
               .content(
                   "{\"title\":\"レッスン\",\"content\":\"本文\",\"videoUrl\":\"\",\"tags\":"
