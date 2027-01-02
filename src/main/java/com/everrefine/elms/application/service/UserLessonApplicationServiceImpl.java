@@ -45,8 +45,8 @@ public class UserLessonApplicationServiceImpl implements UserLessonApplicationSe
         findLessonBelongingToCourseAndLessonGroupOrThrow(lessonId, courseId, lessonGroupId);
     boolean isLessonCompleted =
         userLessonRepository.findByUserIdAndLessonId(userId, lessonId).isPresent();
-    return UserLessonDetailDto.from(
-        lesson, isLessonCompleted, tagRepository.findTagsByLessonId(lessonId));
+    List<Tag> tags = tagRepository.findTagsByLessonId(lessonId);
+    return UserLessonDetailDto.from(lesson, isLessonCompleted, tags);
   }
 
   @Override

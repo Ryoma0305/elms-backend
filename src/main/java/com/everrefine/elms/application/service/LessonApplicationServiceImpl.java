@@ -80,7 +80,8 @@ public class LessonApplicationServiceImpl implements LessonApplicationService {
   @Transactional(readOnly = true)
   public LessonDto findLessonById(UUID courseId, UUID lessonGroupId, UUID lessonId) {
     Lesson lesson = findLessonBelongingToCourseAndGroupOrThrow(lessonId, courseId, lessonGroupId);
-    return LessonDto.from(lesson, tagRepository.findTagsByLessonId(lessonId));
+    List<Tag> tags = tagRepository.findTagsByLessonId(lessonId);
+    return LessonDto.from(lesson, tags);
   }
 
   @Override
