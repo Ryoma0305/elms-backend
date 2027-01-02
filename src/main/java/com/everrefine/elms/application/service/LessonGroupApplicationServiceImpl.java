@@ -6,14 +6,20 @@ import com.everrefine.elms.application.dto.LessonDto;
 import com.everrefine.elms.application.dto.LessonGroupDto;
 import com.everrefine.elms.application.exception.ResourceNotFoundException;
 import com.everrefine.elms.domain.model.course.Course;
+import com.everrefine.elms.domain.model.lesson.Lesson;
 import com.everrefine.elms.domain.model.lesson.LessonGroup;
+import com.everrefine.elms.domain.model.tag.Tag;
 import com.everrefine.elms.domain.repository.CourseRepository;
 import com.everrefine.elms.domain.repository.LessonGroupRepository;
 import com.everrefine.elms.domain.repository.LessonRepository;
+import com.everrefine.elms.domain.repository.TagRepository;
 import com.everrefine.elms.domain.service.LessonGroupDomainService;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +32,7 @@ public class LessonGroupApplicationServiceImpl implements LessonGroupApplication
   private final LessonGroupRepository lessonGroupRepository;
   private final LessonRepository lessonRepository;
   private final CourseRepository courseRepository;
+  private final TagRepository tagRepository;
   private final LessonGroupDomainService lessonGroupDomainService;
 
   @Override
@@ -68,9 +75,14 @@ public class LessonGroupApplicationServiceImpl implements LessonGroupApplication
         lessonGroupRepository.updateLessonGroup(
             lessonGroupUpdateCommand.toLessonGroup(lessonGroup));
 
+    List<Lesson> lessons = lessonRepository.findLessonsByLessonGroupId(persistedLessonGroup.id());
+    Set<UUID> lessonIds = lessons.stream().map(Lesson::id).collect(Collectors.toSet());
+    Map<UUID, List<Tag>> tagsByLessonId = tagRepository.findTagsByLessonIds(lessonIds);
     List<LessonDto> lessonDtos =
-        lessonRepository.findLessonsByLessonGroupId(persistedLessonGroup.id()).stream()
-            .map(LessonDto::from)
+        lessons.stream()
+            .map(
+                lesson ->
+                    LessonDto.from(lesson, tagsByLessonId.getOrDefault(lesson.id(), List.of())))
             .toList();
 
     return LessonGroupDto.from(persistedLessonGroup, lessonDtos);

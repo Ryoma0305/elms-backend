@@ -7,13 +7,20 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.everrefine.elms.application.command.LessonGroupCreateCommand;
 import com.everrefine.elms.application.command.LessonGroupUpdateCommand;
+import com.everrefine.elms.application.dto.LessonDto;
 import com.everrefine.elms.application.dto.LessonGroupDto;
+import com.everrefine.elms.application.dto.TagDto;
 import com.everrefine.elms.application.exception.ResourceNotFoundException;
 import com.everrefine.elms.presentation.request.LessonGroupCreateRequest;
 import com.everrefine.elms.presentation.request.LessonGroupUpdateRequest;
+import com.everrefine.elms.presentation.request.LessonUpdateRequest;
+import com.everrefine.elms.presentation.request.TagRequest;
+import com.everrefine.elms.testsupport.TestDataFactory;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,7 +45,18 @@ class LessonGroupApplicationServiceImplTest {
 
   @Autowired private LessonGroupApplicationServiceImpl lessonGroupApplicationService;
 
+  @Autowired private LessonApplicationService lessonApplicationService;
+
+  @Autowired private TestDataFactory testData;
+
   @Autowired private JdbcTemplate jdbcTemplate;
+
+  private List<TagDto> updateTags(UUID lessonId, String... tagNames) {
+    List<TagRequest> tags = Stream.of(tagNames).map(TagRequest::new).toList();
+    return lessonApplicationService
+        .updateLesson(new LessonUpdateRequest("タグ付きレッスン", null, null, tags).toCommand(lessonId))
+        .tags();
+  }
 
   @Nested
   class レッスングループ作成 {
@@ -150,6 +168,32 @@ class LessonGroupApplicationServiceImplTest {
           jdbcTemplate.queryForObject(
               "SELECT title FROM lesson_groups WHERE id = ?", String.class, lessonGroupId);
       assertEquals("新しいタイトル", updatedTitle);
+    }
+
+    @Test
+    void 配下のレッスンごとに設定順のタグが返ること() {
+      UUID courseId = testData.createCourse(BigDecimal.ONE, "タグ更新コース", null);
+      UUID lessonGroupId = testData.createLessonGroup(courseId, BigDecimal.ONE, "タグ更新グループ");
+      UUID firstLessonId =
+          testData.createLesson(lessonGroupId, courseId, BigDecimal.ONE, "タグ1", null, null);
+      UUID secondLessonId =
+          testData.createLesson(lessonGroupId, courseId, BigDecimal.TWO, "タグ2", null, null);
+      UUID untaggedLessonId =
+          testData.createLesson(lessonGroupId, courseId, new BigDecimal("3"), "タグなし", null, null);
+      List<TagDto> firstTags = updateTags(firstLessonId, "Spring", "Java");
+      List<TagDto> secondTags = updateTags(secondLessonId, "Java", "Spring");
+
+      List<LessonDto> lessons =
+          lessonGroupApplicationService
+              .updateLessonGroup(new LessonGroupUpdateRequest("新しいタイトル").toCommand(lessonGroupId))
+              .lessons();
+
+      assertEquals(
+          List.of(firstLessonId, secondLessonId, untaggedLessonId),
+          lessons.stream().map(LessonDto::id).toList());
+      assertEquals(firstTags, lessons.get(0).tags());
+      assertEquals(secondTags, lessons.get(1).tags());
+      assertEquals(List.of(), lessons.get(2).tags());
     }
 
     @Test

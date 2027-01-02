@@ -265,6 +265,24 @@ public class LessonApplicationServiceImplTest {
         new LessonUpdateRequest("タイトル", null, null, tags).toCommand(lessonId));
   }
 
+  private List<String> findTagNames(UUID lessonId) {
+    return jdbcTemplate.queryForList(
+        """
+            SELECT t.name
+            FROM lesson_tags lt
+            INNER JOIN tags t ON t.id = lt.tag_id
+            WHERE lt.lesson_id = ?
+            ORDER BY lt.tag_order
+            """,
+        String.class,
+        lessonId);
+  }
+
+  private int countTags(String name) {
+    return jdbcTemplate.queryForObject(
+        "SELECT COUNT(*) FROM tags WHERE name = ?", Integer.class, name);
+  }
+
   @Nested
   class レッスン作成 {
     @Test
@@ -274,7 +292,7 @@ public class LessonApplicationServiceImplTest {
       UUID lessonGroupId = testData.createLessonGroup(courseId, new BigDecimal("1"), "テストグループ");
 
       LessonCreateRequest request =
-          new LessonCreateRequest("新規レッスン", "新規説明", "https://example.com/new-video.mp4");
+          new LessonCreateRequest("新規レッスン", "新規説明", "https://example.com/new-video.mp4", null);
       LessonCreateCommand command = request.toCommand(courseId, lessonGroupId);
 
       // Act
@@ -303,7 +321,7 @@ public class LessonApplicationServiceImplTest {
       UUID courseId = testData.createCourse(new BigDecimal("1"), "テストコース", "コース説明");
       UUID lessonGroupId = testData.createLessonGroup(courseId, new BigDecimal("1"), "テストグループ");
 
-      LessonCreateRequest request = new LessonCreateRequest("最小構成レッスン", null, null);
+      LessonCreateRequest request = new LessonCreateRequest("最小構成レッスン", null, null, null);
       LessonCreateCommand command = request.toCommand(courseId, lessonGroupId);
 
       // Act
@@ -314,6 +332,69 @@ public class LessonApplicationServiceImplTest {
       assertEquals("最小構成レッスン", result.title());
       assertNull(result.content());
       assertNull(result.videoUrl());
+    }
+
+    @Test
+    void 指定したタグが保存され指定した順に返ること() {
+      UUID courseId = testData.createCourse(BigDecimal.ONE, "タグ作成コース", null);
+      UUID lessonGroupId = testData.createLessonGroup(courseId, BigDecimal.ONE, "タグ作成グループ");
+
+      LessonDto result = createLessonWithTags(courseId, lessonGroupId, "Spring", "Java", "DB");
+
+      assertEquals(
+          List.of("Spring", "Java", "DB"), result.tags().stream().map(TagDto::name).toList());
+      assertEquals(List.of("Spring", "Java", "DB"), findTagNames(result.id()));
+      assertEquals(
+          List.of(1, 2, 3),
+          jdbcTemplate.queryForList(
+              "SELECT tag_order FROM lesson_tags WHERE lesson_id = ? ORDER BY tag_order",
+              Integer.class,
+              result.id()));
+      result
+          .tags()
+          .forEach(
+              tag ->
+                  assertEquals(
+                      tag.name(),
+                      jdbcTemplate.queryForObject(
+                          "SELECT name FROM tags WHERE id = ?", String.class, tag.id())));
+    }
+
+    @Test
+    void 登録済みのタグは再利用され前後の空白を除去して同じになるタグは1つにまとめられること() {
+      UUID courseId = testData.createCourse(BigDecimal.ONE, "タグ再利用コース", null);
+      UUID lessonGroupId = testData.createLessonGroup(courseId, BigDecimal.ONE, "タグ再利用グループ");
+      UUID javaTagId = createLessonWithTags(courseId, lessonGroupId, "Java").tags().getFirst().id();
+
+      LessonDto result =
+          createLessonWithTags(courseId, lessonGroupId, " Java ", "Spring", "\u3000Java\u00A0");
+
+      assertEquals(List.of("Java", "Spring"), result.tags().stream().map(TagDto::name).toList());
+      assertEquals(javaTagId, result.tags().getFirst().id());
+      assertEquals(List.of("Java", "Spring"), findTagNames(result.id()));
+      assertEquals(1, countTags("Java"));
+    }
+
+    @Test
+    void タグが空リストまたはnullのときタグを設定せずに作成されること() {
+      UUID courseId = testData.createCourse(BigDecimal.ONE, "タグなし作成コース", null);
+      UUID lessonGroupId = testData.createLessonGroup(courseId, BigDecimal.ONE, "タグなし作成グループ");
+
+      for (List<TagRequest> tags : Arrays.asList(List.<TagRequest>of(), null)) {
+        LessonDto result =
+            lessonApplicationService.createLesson(
+                new LessonCreateRequest("タグなし", null, null, tags)
+                    .toCommand(courseId, lessonGroupId));
+
+        assertEquals(List.of(), result.tags());
+        assertEquals(List.of(), findTagNames(result.id()));
+      }
+    }
+
+    private LessonDto createLessonWithTags(UUID courseId, UUID lessonGroupId, String... tagNames) {
+      List<TagRequest> tags = Stream.of(tagNames).map(TagRequest::new).toList();
+      return lessonApplicationService.createLesson(
+          new LessonCreateRequest("タグ付きレッスン", null, null, tags).toCommand(courseId, lessonGroupId));
     }
 
     @Test
@@ -725,24 +806,6 @@ public class LessonApplicationServiceImplTest {
       return testData.createLesson(
           lessonGroupId, courseId, new BigDecimal("1"), "タグレッスン" + courseOrder, "説明", null);
     }
-
-    private List<String> findTagNames(UUID lessonId) {
-      return jdbcTemplate.queryForList(
-          """
-              SELECT t.name
-              FROM lesson_tags lt
-              INNER JOIN tags t ON t.id = lt.tag_id
-              WHERE lt.lesson_id = ?
-              ORDER BY lt.tag_order
-              """,
-          String.class,
-          lessonId);
-    }
-
-    private int countTags(String name) {
-      return jdbcTemplate.queryForObject(
-          "SELECT COUNT(*) FROM tags WHERE name = ?", Integer.class, name);
-    }
   }
 
   @Nested
@@ -912,6 +975,23 @@ public class LessonApplicationServiceImplTest {
           jdbcTemplate.queryForObject(
               "SELECT lesson_order FROM lessons WHERE id = ?", BigDecimal.class, lesson3Id);
       assertEquals(new BigDecimal("1500.0000"), updatedOrder);
+    }
+
+    @Test
+    void 並び替えたレッスンに設定済みのタグが返ること() {
+      UUID courseId = testData.createCourse(BigDecimal.ONE, "タグ並び替えコース", null);
+      UUID lessonGroupId = testData.createLessonGroup(courseId, BigDecimal.ONE, "タグ並び替えグループ");
+      UUID lesson1Id =
+          testData.createLesson(lessonGroupId, courseId, new BigDecimal("1000"), "L1", null, null);
+      UUID lesson2Id =
+          testData.createLesson(lessonGroupId, courseId, new BigDecimal("2000"), "L2", null, null);
+      List<TagDto> savedTags = updateTags(lesson2Id, "Spring", "Java").tags();
+
+      LessonDto result =
+          lessonApplicationService.updateLessonOrder(
+              new LessonOrderUpdateRequest(null, lesson1Id).toCommand(lesson2Id));
+
+      assertEquals(savedTags, result.tags());
     }
 
     @Test
